@@ -13,10 +13,10 @@ const security = {
 
 async function readObject(request) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
-    throw new InputError("Pyynnön tietomuodon pitää olla JSON.", 415);
+    throw new InputError("The request content type must be application/json.", 415);
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body))
-    throw new InputError("Virheellinen JSON-pyyntö.");
+    throw new InputError("Invalid JSON request.");
   return body;
 }
 
@@ -41,7 +41,7 @@ export default {
       if (method === "POST") {
         const origin = request.headers.get("origin");
         if (origin && new URL(origin).host !== url.host)
-          throw new InputError("Pyynnön alkuperää ei hyväksytty.", 403);
+          throw new InputError("Request origin rejected.", 403);
         if (path === "/api/refresh") return json(await refreshBatch(env.DB, await readObject(request)));
         if (path === "/api/feeds") return json(await addFeed(env.DB, await readObject(request)));
         if (path === "/api/feeds/enabled") return json(await setFeedEnabled(env.DB, await readObject(request)));
@@ -51,10 +51,10 @@ export default {
         }
         if (path === "/api/summary") return json(await saveSummary(env.DB, await readObject(request), author ?? "site"));
       }
-      return json({ error: "Sivua ei löydy." }, 404);
+      return json({ error: "Page not found." }, 404);
     } catch (error) {
       if (!error.status) console.error(error);
-      return json({ error: error.status ? error.message : "Arkiston toiminto epäonnistui." }, error.status ?? 500);
+      return json({ error: error.status ? error.message : "The archive operation failed." }, error.status ?? 500);
     }
   },
 };

@@ -6,25 +6,25 @@ import worker from "../dist/server/index.js";
 import { parseFeed } from "../src/feed.js";
 
 const rss = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
-  <title>Uutisia &amp; julkaisuja</title><item><guid>a</guid><title>Pääuutinen &amp; tiedote</title>
-  <link>https://news.example.org/artikkeli</link><pubDate>Thu, 03 Dec 2026 10:00:00 GMT</pubDate>
-  <content:encoded><![CDATA[<p>Alkuperäinen &auml;teksti</p><p>Toinen kappale</p>]]></content:encoded></item>
+  <title>News &amp; releases</title><item><guid>a</guid><title>Café news &amp; announcement</title>
+  <link>https://news.example.org/article</link><pubDate>Thu, 03 Dec 2026 10:00:00 GMT</pubDate>
+  <content:encoded><![CDATA[<p>Original caf&eacute; text</p><p>Second paragraph</p>]]></content:encoded></item>
 </channel></rss>`;
 
 test("RSS and Atom preserve source identity, alternate links, dates and readable text", () => {
   const result = parseFeed(rss, "https://news.example.org/rss");
-  assert.equal(result.title, "Uutisia & julkaisuja");
+  assert.equal(result.title, "News & releases");
   assert.deepEqual(result.items[0], {
-    key: "a", url: "https://news.example.org/artikkeli", title: "Pääuutinen & tiedote",
-    published: "2026-12-03T10:00:00.000Z", sourceText: "Alkuperäinen äteksti\nToinen kappale",
+    key: "a", url: "https://news.example.org/article", title: "Café news & announcement",
+    published: "2026-12-03T10:00:00.000Z", sourceText: "Original café text\nSecond paragraph",
   });
-  const resultAtom = parseFeed(`<feed xmlns="http://www.w3.org/2005/Atom" xml:base="/uutiset/">
-    <title>Toimitus</title><entry><id>urn:one</id><title>Uusi</title>
+  const resultAtom = parseFeed(`<feed xmlns="http://www.w3.org/2005/Atom" xml:base="/news/">
+    <title>Newsroom</title><entry><id>urn:one</id><title>New</title>
     <link rel="self" href="one.xml"/><link href="one.html"/><updated>2026-12-03T10:00:00Z</updated>
-    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Ensimmäinen</p><p>Toinen</p></div></content>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>First</p><p>Second</p></div></content>
     </entry></feed>`, "https://news.example.org/atom");
-  assert.equal(resultAtom.items[0].url, "https://news.example.org/uutiset/one.html");
-  assert.equal(resultAtom.items[0].sourceText, "Ensimmäinen\nToinen");
+  assert.equal(resultAtom.items[0].url, "https://news.example.org/news/one.html");
+  assert.equal(resultAtom.items[0].sourceText, "First\nSecond");
   assert.throws(() => parseFeed("<!DOCTYPE rss><rss/>", "https://news.example.org"), /DTD/);
 });
 
@@ -49,7 +49,7 @@ function database() {
   };
 }
 
-test("worker imports a feed, searches Finnish terms, and preserves MCP summaries across refreshes", async context => {
+test("worker imports a feed, matches accented search terms case-insensitively, and preserves MCP summaries across refreshes", async context => {
   let payload = rss;
   let activeEtag = '"one"';
   let wasNotModified = false;
@@ -82,16 +82,16 @@ test("worker imports a feed, searches Finnish terms, and preserves MCP summaries
   assert.equal(batch.processed[0].entries, 1);
   assert.equal(batch.next_after, null);
 
-  const search = await tool("search_articles", { query: "PÄÄUUTINEN" });
+  const search = await tool("search_articles", { query: "CAFÉ" });
   const saved = search.structuredContent.articles[0];
-  assert.equal(saved.title, "Pääuutinen & tiedote");
+  assert.equal(saved.title, "Café news & announcement");
   assert.equal(saved.summary, null);
   const result = await tool("save_article_summary", {
-    article_id: saved.id, summary: "Agentin yhteenveto sisältää 100% tekstiä.", expected_revision: 0,
+    article_id: saved.id, summary: "The summary contains 100% text.", expected_revision: 0,
   });
   assert.equal(result.structuredContent.article.summary_revision, 1);
   assert.equal((await tool("save_article_summary", {
-    article_id: saved.id, summary: "Vanhentunut päivitys", expected_revision: 0,
+    article_id: saved.id, summary: "Stale update", expected_revision: 0,
   })).isError, true);
   assert.equal((await tool("search_articles", { query: "100%" })).structuredContent.articles.length, 1);
   assert.equal((await tool("search_articles", { query: "100_" })).structuredContent.articles.length, 0);
@@ -99,11 +99,11 @@ test("worker imports a feed, searches Finnish terms, and preserves MCP summaries
   assert.equal(wasNotModified, true);
 
   activeEtag = '"two"';
-  payload = rss.replace("Pääuutinen", "Päivitetty uutinen");
+  payload = rss.replace("Café news", "Updated news");
   assert.equal((await post("/api/refresh", { after: 0 })).processed[0].status, "ok");
   const detailed = await (await request("/api/articles/" + saved.id)).json();
-  assert.equal(detailed.article.title, "Päivitetty uutinen & tiedote");
-  assert.equal(detailed.article.summary, "Agentin yhteenveto sisältää 100% tekstiä.");
+  assert.equal(detailed.article.title, "Updated news & announcement");
+  assert.equal(detailed.article.summary, "The summary contains 100% text.");
   assert.equal((await tool("search_articles", {})).structuredContent.articles.length, 1);
   await tool("set_feed_enabled", { feed_id: saved.feed_id, enabled: false });
   assert.equal((await post("/api/refresh", { after: 0 })).processed.length, 0);

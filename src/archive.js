@@ -8,7 +8,7 @@ export class InputError extends Error {
 }
 
 const now = () => new Date().toISOString();
-const fold = value => value.normalize("NFC").toLocaleLowerCase("fi");
+const fold = value => value.normalize("NFC").toLowerCase();
 const feedFields = "id, url, title, label, enabled, checked_at, synced_at, error, created_at";
 const articleFields = "a.id, a.feed_id, a.url, a.title, a.published_at, a.archived_at, a.summary_updated_at, a.summary_revision";
 const joinFeed = "FROM articles a JOIN feeds f ON f.id = a.feed_id";
@@ -17,22 +17,22 @@ const feedName = "COALESCE(f.label, f.title, f.url) AS feed_name";
 export function integer(value, fallback, min, max) {
   if (value === undefined || value === null || value === "") return fallback;
   if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value)))
-    throw new InputError("Anna kelvollinen kokonaisluku.");
+    throw new InputError("Enter a valid integer.");
   const number = Number(value);
   if (!Number.isSafeInteger(number) || number < min || number > max)
-    throw new InputError("Luku on sallitun välin ulkopuolella.");
+    throw new InputError("The number is outside the allowed range.");
   return number;
 }
 
 function requiredFeedId(value) {
   const id = integer(value, null, 1, Number.MAX_SAFE_INTEGER);
-  if (id === null) throw new InputError("Syötteen tunniste puuttuu.");
+  if (id === null) throw new InputError("Feed ID is required.");
   return id;
 }
 
 function checkedText(value, maxLength, label) {
   if (typeof value !== "string" || !value.trim() || value.length > maxLength)
-    throw new InputError(label + " pitää olla 1–" + maxLength + " merkkiä.");
+    throw new InputError(label + " must contain 1–" + maxLength + " characters.");
   return value.trim();
 }
 
@@ -44,14 +44,14 @@ export async function listFeeds(db) {
 }
 
 export async function addFeed(db, { url, label }) {
-  const input = checkedText(url, 2048, "Osoitteen");
+  const input = checkedText(url, 2048, "Feed URL");
   let normalized;
   try {
     normalized = validateFeedUrl(input);
   } catch (error) {
     throw new InputError(error.message);
   }
-  const name = label == null || label === "" ? null : checkedText(label, 240, "Nimen");
+  const name = label == null || label === "" ? null : checkedText(label, 240, "Feed name");
   const inserted = await db.prepare(`INSERT INTO feeds (url, label, created_at)
     VALUES (?, ?, ?) ON CONFLICT(url) DO NOTHING RETURNING ${feedFields}`)
     .bind(normalized, name, now()).first();
@@ -62,13 +62,13 @@ export async function addFeed(db, { url, label }) {
 
 export async function setFeedEnabled(db, { feed_id, enabled }) {
   const id = requiredFeedId(feed_id);
-  if (typeof enabled !== "boolean") throw new InputError("Syötteen tilan pitää olla totuusarvo.");
+  if (typeof enabled !== "boolean") throw new InputError("The enabled field must be a boolean.");
   const value = Number(enabled);
   const feed = await db.prepare(`UPDATE feeds SET enabled = ?,
     lease = CASE WHEN enabled = ? THEN lease ELSE NULL END,
     lease_until = CASE WHEN enabled = ? THEN lease_until ELSE NULL END
     WHERE id = ? RETURNING ${feedFields}`).bind(value, value, value, id).first();
-  if (!feed) throw new InputError("Syötettä ei löydy.", 404);
+  if (!feed) throw new InputError("Feed not found.", 404);
   return { feed };
 }
 
@@ -77,13 +77,13 @@ function escapeLike(value) {
 }
 
 export async function searchArticles(db, { query = "", feed_id, summary = "any", limit, offset }) {
-  if (typeof query !== "string" || query.length > 200) throw new InputError("Hakusana voi olla enintään 200 merkkiä.");
-  if (!["any", "with", "without"].includes(summary)) throw new InputError("Yhteenvetosuodatin on virheellinen.");
+  if (typeof query !== "string" || query.length > 200) throw new InputError("Search queries can contain up to 200 characters.");
+  if (!["any", "with", "without"].includes(summary)) throw new InputError("Invalid summary filter.");
   const size = integer(limit, 20, 1, 50);
   const position = integer(offset, 0, 0, 10000000);
   const feedId = integer(feed_id, null, 1, Number.MAX_SAFE_INTEGER);
   const words = fold(query).trim().split(/\s+/).filter(Boolean);
-  if (words.length > 20) throw new InputError("Haussa voi olla enintään 20 sanaa.");
+  if (words.length > 20) throw new InputError("Search queries can contain up to 20 words.");
   const clauses = [];
   const args = [];
   if (feedId !== null) {
@@ -107,16 +107,16 @@ export async function searchArticles(db, { query = "", feed_id, summary = "any",
 }
 
 export async function getArticle(db, { article_id }) {
-  const id = checkedText(article_id, 64, "Tunnisteen");
+  const id = checkedText(article_id, 64, "Article ID");
   const article = await db.prepare(`SELECT ${articleFields}, ${feedName}, a.source_text,
     a.summary, a.summary_updated_by ${joinFeed} WHERE a.id = ?`).bind(id).first();
-  if (!article) throw new InputError("Artikkelia ei löydy.", 404);
+  if (!article) throw new InputError("Article not found.", 404);
   return { article };
 }
 
 export async function saveSummary(db, { article_id, summary, expected_revision }, author) {
-  const id = checkedText(article_id, 64, "Tunnisteen");
-  const body = checkedText(summary, 12000, "Yhteenvedon");
+  const id = checkedText(article_id, 64, "Article ID");
+  const body = checkedText(summary, 12000, "Summary");
   const revision = integer(expected_revision, null, 0, Number.MAX_SAFE_INTEGER);
   const saved = await db.prepare(`UPDATE articles SET summary = ?, summary_search = ?,
     summary_updated_at = ?, summary_updated_by = ?, summary_revision = summary_revision + 1
@@ -125,7 +125,7 @@ export async function saveSummary(db, { article_id, summary, expected_revision }
     .bind(body, fold(body), now(), author, id, revision, revision).first();
   if (saved) return { article: saved };
   await getArticle(db, { article_id: id });
-  throw new InputError("Yhteenveto on muuttunut. Hae nykyinen versio ja yritä uudelleen.", 409);
+  throw new InputError("The summary has changed. Load the latest version and try again.", 409);
 }
 
 const storeArticle = `INSERT INTO articles
@@ -145,7 +145,7 @@ export async function refreshFeed(db, value) {
     .bind(lease, Date.now() + 120000, checkedAt, id, Date.now()).first();
   if (!claimed) {
     const feed = await db.prepare("SELECT enabled FROM feeds WHERE id = ?").bind(id).first();
-    if (!feed) throw new InputError("Syötettä ei löydy.", 404);
+    if (!feed) throw new InputError("Feed not found.", 404);
     return { feed_id: id, status: feed.enabled ? "busy" : "paused" };
   }
   let leaseResult;
@@ -169,7 +169,7 @@ export async function refreshFeed(db, value) {
     return { feed_id: id, status: leaseResult.meta.changes ? "ok" : "superseded", entries: items.length };
   } catch (error) {
     const timeout = error.name === "TimeoutError" || error.name === "AbortError";
-    const message = timeout ? "Syötteen nouto aikakatkaistiin." : String(error.message).slice(0, 240);
+    const message = timeout ? "The feed request timed out." : String(error.message).slice(0, 240);
     leaseResult = await db.prepare(`UPDATE feeds SET error = ?, lease = NULL, lease_until = NULL
       WHERE id = ? AND lease = ?`).bind(message, id, lease).run();
     return { feed_id: id, status: leaseResult.meta.changes ? "error" : "superseded", error: message };

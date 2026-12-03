@@ -1,26 +1,33 @@
-# Syötearkisto
+# Sendanor Reader
 
-Yksityinen ChatGPT Sites -sovellus RSS- ja Atom-syötteiden seurantaan.
-Sivusto ja MCP käyttävät samaa Sitesin DB-nimistä D1-tietokantaa.
+Sendanor Reader is a private ChatGPT Sites app for following RSS and Atom feeds.
+The web interface and MCP server share the Sites D1 database bound as `DB`.
 
-Syötteen suora osoite pitää antaa julkisena HTTPS-osoitteena. Syötteen
-julkaisusta tallennetaan otsikko, aikaleima, lähdelinkki ja syötteen mukana
-saatava teksti. Samalla tunnisteella uusi julkaisuversio päivittää
-lähdetiedot. Yhteenveto tallennetaan erilliseen kenttään. Arkisto säilyy,
-kun syötteen nouto keskeytetään.
+To subscribe, enter the feed's direct, public HTTPS URL. The archive stores
+each article's title, timestamp, source URL, and text from the feed. When a
+feed publishes an update with the same identifier, the archive updates the
+source fields. Summaries are stored separately. Pausing a feed keeps its
+articles available in the archive.
 
-MCP:n artikkelipolku on `search_articles`, `get_article` ja
-`save_article_summary`. Jos yhteenvetoa muokataan aiemman version perusteella,
-välitä lukuvastauksen `summary_revision` parametrina `expected_revision`.
+## Working with articles over MCP
 
-Ajastettu nouto käyttää samaan yksityiseen Sites-sivustoon linkitettyä tehtävää.
-Tehtävä hakee nykyisen palvelukäyttöavaimen Sitesin tiedoista ja tekee
-`POST /api/refresh` -kutsun JSON-rungolla `{"after":0}`. Vastauksen
-`next_after` on seuraavan pyynnön `after`. Nouto on valmis, kun arvo on
-`null`. Syötekohtaiset virheet palautuvat `processed`-listassa ja näkyvät
-käyttöliittymässä. Uusi kierros voi jatkaa normaalisti edellisen virheistä.
+Use `search_articles` to find an article, `get_article` to read it, and
+`save_article_summary` to save a summary. When editing an existing summary,
+pass the `summary_revision` returned by `get_article` as `expected_revision`
+to avoid overwriting a concurrent edit.
 
-Paikalliset tarkistukset ajetaan Node.js 24:llä.
+## Scheduled refreshes
+
+A scheduled task linked to the private Site retrieves the current service key
+from the Site and sends `POST /api/refresh` with the JSON body `{"after":0}`.
+Use the returned `next_after` value as `after` in the next request. The refresh
+is complete when `next_after` is `null`. The `processed` list reports errors
+for individual feeds, and the web interface displays them. Later refreshes
+can proceed after an earlier error.
+
+## Local development
+
+Run the build and tests with Node.js 24.
 
 ```sh
 npm ci

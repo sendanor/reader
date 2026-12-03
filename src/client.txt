@@ -1,7 +1,8 @@
 const byId = id => document.getElementById(id);
 const state = { feeds: [], view: "archive", filter: { query: "", feed_id: "", summary: "any" }, next: null, request: 0 };
-const dateFormat = new Intl.DateTimeFormat("fi-FI", { dateStyle: "medium", timeZone: "Europe/Helsinki" });
-const timeFormat = new Intl.DateTimeFormat("fi-FI", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Helsinki" });
+const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/Helsinki" });
+const timeFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Helsinki" });
+const articleCount = count => count + (count === 1 ? " article" : " articles");
 const displayName = feed => feed.label || feed.title || new URL(feed.url).hostname;
 
 function element(tag, value, className) {
@@ -31,7 +32,7 @@ async function api(path, body) {
   };
   const response = await fetch(path, options);
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error ?? "Pyyntö epäonnistui (" + response.status + ").");
+  if (!response.ok) throw new Error(result.error ?? "Request failed (" + response.status + ").");
   return result;
 }
 
@@ -51,10 +52,10 @@ function switchView(view) {
     if (view === name) byId(name + "-nav").setAttribute("aria-current", "page");
     else byId(name + "-nav").removeAttribute("aria-current");
   }
-  byId("page-title").textContent = view === "archive" ? "Artikkeliarkisto" : "Syötteet";
+  byId("page-title").textContent = view === "archive" ? "Article archive" : "Feeds";
   byId("page-description").textContent = view === "archive"
-    ? "Selaa syötteistä tallennettuja artikkeleita ja niiden yhteenvetoja."
-    : "Hallitse lähteitä ja tarkista viimeisimmän noudon tila.";
+    ? "Browse articles from your feeds and read their summaries."
+    : "Manage your sources and check when each feed was last refreshed.";
   drawSources();
 }
 
@@ -68,7 +69,7 @@ function selectFeed(id) {
 function drawSources() {
   const sidebar = byId("sidebar-feeds");
   sidebar.replaceChildren();
-  if (!state.feeds.length) sidebar.append(element("p", "Ei tilattuja syötteitä"));
+  if (!state.feeds.length) sidebar.append(element("p", "No subscribed feeds"));
   for (const feed of state.feeds) {
     const id = String(feed.id);
     const item = button("", () => selectFeed(id), "source-button");
@@ -77,7 +78,7 @@ function drawSources() {
     sidebar.append(item);
   }
   const filter = byId("feed-filter");
-  filter.replaceChildren(new Option("Kaikki syötteet", ""),
+  filter.replaceChildren(new Option("All feeds", ""),
     ...state.feeds.map(feed => new Option(displayName(feed), feed.id)));
   filter.value = state.filter.feed_id;
 }
@@ -87,7 +88,7 @@ function articleRow(article) {
   const metadata = element("div", "", "row-meta");
   metadata.append(element("span", article.feed_name),
     element("span", dateFormat.format(new Date(article.published_at ?? article.archived_at))));
-  if (article.summary) metadata.append(element("span", "Yhteenveto", "summary-mark"));
+  if (article.summary) metadata.append(element("span", "Summary", "summary-mark"));
   const heading = element("h3");
   heading.append(button(article.title, () => openArticle(article.id), "article-name"));
   row.append(metadata, heading);
@@ -100,7 +101,7 @@ async function loadArticles(append = false) {
   const list = byId("article-list");
   const label = byId("results-label");
   if (!append) {
-    label.textContent = "Haetaan…";
+    label.textContent = "Loading…";
     byId("more-wrap").hidden = true;
     list.replaceChildren();
   }
@@ -112,13 +113,13 @@ async function loadArticles(append = false) {
     state.next = result.next_offset;
     if (!result.articles.length && !append) {
       const filtered = state.filter.query || state.filter.feed_id || state.filter.summary !== "any";
-      if (filtered) empty(list, "Ei hakutuloksia", "Kokeile toista hakusanaa tai muuta suodatusta.");
-      else if (!state.feeds.length) empty(list, "Arkisto on tyhjä", "Lisää ensimmäinen RSS- tai Atom-syöte, niin sen artikkelit tulevat tänne.", true);
-      else empty(list, "Arkistossa ei ole vielä artikkeleita", "Voit käynnistää noudon Syötteet-näkymästä.");
+      if (filtered) empty(list, "No search results", "Try another search term or change the filters.");
+      else if (!state.feeds.length) empty(list, "Your archive is empty", "Add your first RSS or Atom feed to see its articles here.", true);
+      else empty(list, "No articles yet", "Open Feeds to refresh your subscriptions.");
       label.textContent = "";
     } else {
       list.append(...result.articles.map(articleRow));
-      label.textContent = list.childElementCount + " artikkelia";
+      label.textContent = articleCount(list.childElementCount);
     }
     byId("more-wrap").hidden = state.next === null;
   } catch (error) {
@@ -135,19 +136,19 @@ function feedRow(feed) {
   link.href = feed.url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  const status = !feed.enabled ? "Keskeytetty" : feed.error ? "Noutovirhe" : feed.synced_at ? "Noudettu " + timeFormat.format(new Date(feed.synced_at)) : "Odottaa noutoa";
+  const status = !feed.enabled ? "Paused" : feed.error ? "Refresh failed" : feed.synced_at ? "Last refreshed " + timeFormat.format(new Date(feed.synced_at)) : "Awaiting first refresh";
   info.append(element("h3", displayName(feed)), link,
-    element("p", status + " · " + feed.article_count + " artikkelia", "muted"));
+    element("p", status + " · " + articleCount(feed.article_count), "muted"));
   if (feed.error && feed.enabled) info.append(element("p", feed.error, "feed-error"));
   const actions = element("div", "", "feed-actions");
-  const refresh = button("Nouda nyt", event => feedAction(event.currentTarget, async () => {
+  const refresh = button("Refresh now", event => feedAction(event.currentTarget, async () => {
     const result = await api("/api/feeds/refresh", { feed_id: feed.id });
     reportFetch(result);
   }));
   refresh.disabled = !feed.enabled;
-  const toggle = button(feed.enabled ? "Keskeytä" : "Ota käyttöön", event => feedAction(event.currentTarget, async () => {
+  const toggle = button(feed.enabled ? "Pause" : "Resume", event => feedAction(event.currentTarget, async () => {
     await api("/api/feeds/enabled", { feed_id: feed.id, enabled: !feed.enabled });
-    notice("notice", feed.enabled ? "Nouto keskeytetty." : "Nouto otettu käyttöön.");
+    notice("notice", feed.enabled ? "Feed paused." : "Feed resumed.");
   }));
   actions.append(refresh, toggle);
   row.append(info, actions);
@@ -160,14 +161,14 @@ async function loadFeeds() {
   const list = byId("feed-list");
   byId("refresh-all").disabled = !state.feeds.some(feed => feed.enabled);
   if (state.feeds.length) list.replaceChildren(...state.feeds.map(feedRow));
-  else empty(list, "Ei tilattuja syötteitä", "Lisää syöte, jonka julkaisuja haluat seurata.", true);
+  else empty(list, "No subscribed feeds", "Add a feed to follow its articles.", true);
 }
 
 function reportFetch(result) {
   if (result.status === "error") notice("notice", result.error, true);
-  else if (result.status === "ok") notice("notice", "Syöte noudettu. Käsiteltiin " + result.entries + " artikkelia.");
-  else if (result.status === "unchanged") notice("notice", "Syöte ei ole muuttunut.");
-  else notice("notice", "Syötteen nouto on jo käynnissä tai keskeytetty.");
+  else if (result.status === "ok") notice("notice", "Feed refreshed. Processed " + articleCount(result.entries) + ".");
+  else if (result.status === "unchanged") notice("notice", "Feed is up to date.");
+  else notice("notice", "Feed refresh is already running or has been paused.");
 }
 
 async function feedAction(control, action) {
@@ -197,7 +198,7 @@ async function openArticle(id) {
     link.hidden = !article.url;
     if (article.url) link.href = article.url;
     else link.removeAttribute("href");
-    byId("article-text").textContent = article.source_text || "Syöte ei sisältänyt artikkelin tekstiä.";
+    byId("article-text").textContent = article.source_text || "The feed did not include any article text.";
     byId("article-summary").value = article.summary ?? "";
     const form = byId("summary-form");
     form.dataset.articleId = article.id;
@@ -246,9 +247,9 @@ byId("add-form").addEventListener("submit", async event => {
     byId("add-dialog").close();
     await loadFeeds();
     if (result.created) {
-      notice("notice", "Syöte lisätty. Noudetaan artikkeleita…");
+      notice("notice", "Feed added. Fetching articles…");
       reportFetch(await api("/api/feeds/refresh", { feed_id: result.feed.id }));
-    } else notice("notice", "Syöte on jo tilattu.");
+    } else notice("notice", "You already subscribe to this feed.");
     await loadFeeds();
     await loadArticles();
   } catch (error) {
@@ -261,15 +262,15 @@ byId("refresh-all").addEventListener("click", event => feedAction(event.currentT
   let after = 0;
   let completed = 0;
   let failures = 0;
-  notice("notice", "Noudetaan syötteitä…");
+  notice("notice", "Refreshing feeds…");
   do {
     const result = await api("/api/refresh", { after });
     completed += result.processed.filter(feed => ["ok", "unchanged"].includes(feed.status)).length;
     failures += result.processed.filter(feed => feed.status === "error").length;
     after = result.next_after;
   } while (after !== null);
-  const message = completed + " syötettä tarkistettu.";
-  notice("notice", failures ? message + " Noutovirheitä: " + failures + "." : message, Boolean(failures));
+  const message = completed + (completed === 1 ? " feed checked." : " feeds checked.");
+  notice("notice", failures ? message + " Failed refreshes: " + failures + "." : message, Boolean(failures));
 }));
 byId("summary-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -283,7 +284,7 @@ byId("summary-form").addEventListener("submit", async event => {
       expected_revision: Number(form.dataset.revision),
     });
     form.dataset.revision = result.article.summary_revision;
-    notice("summary-notice", "Yhteenveto tallennettu.");
+    notice("summary-notice", "Summary saved.");
     await loadArticles();
   } catch (error) {
     notice("summary-notice", error.message, true);

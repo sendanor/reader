@@ -5,33 +5,33 @@ import {
 const string = (description, maxLength) => ({ type: "string", description, maxLength });
 const integer = (description, minimum, maximum = Number.MAX_SAFE_INTEGER) =>
   ({ type: "integer", description, minimum, maximum });
-const feedId = integer("Syötteen tunniste. Hae tunniste list_feeds-työkalulla.", 1);
-const articleId = string("Artikkelin tunniste. Hae tunniste search_articles-työkalulla.", 64);
+const feedId = integer("Feed ID returned by list_feeds.", 1);
+const articleId = string("Article ID returned by search_articles.", 64);
 
 const definitions = [
-  ["list_feeds", "Listaa RSS- ja Atom-syötteet, artikkelimäärät sekä viimeisimmän noudon tila.", {}, [], listFeeds],
-  ["add_feed", "Lisää julkinen HTTPS-osoitteessa oleva RSS- tai Atom-syöte. Sama osoite palauttaa olemassa olevan syötteen.", {
-    url: string("Syötteen suora HTTPS-osoite.", 2048), label: string("Oma valinnainen nimi syötteelle.", 240),
+  ["list_feeds", "List RSS and Atom feeds with article counts and the latest refresh status.", {}, [], listFeeds],
+  ["add_feed", "Add an RSS or Atom feed at a public HTTPS URL. If the URL already exists, return the existing feed.", {
+    url: string("Direct HTTPS URL of the feed.", 2048), label: string("Optional custom name for the feed.", 240),
   }, ["url"], addFeed],
-  ["set_feed_enabled", "Keskeytä syötteen nouto tai ota nouto takaisin käyttöön. Artikkelit säilyvät arkistossa.", {
+  ["set_feed_enabled", "Pause or resume feed refreshes. Archived articles remain available.", {
     feed_id: feedId, enabled: { type: "boolean" },
   }, ["feed_id", "enabled"], setFeedEnabled],
-  ["refresh_feed", "Nouda syötteen julkaisut nyt ja tallenna ne arkistoon.", { feed_id: feedId }, ["feed_id"],
+  ["refresh_feed", "Fetch the feed now and archive its articles.", { feed_id: feedId }, ["feed_id"],
     (db, args) => refreshFeed(db, args.feed_id)],
-  ["search_articles", "Etsi arkistosta otsikon, linkin, syötetekstin tai agentin yhteenvedon perusteella. Hae koko sisältö get_article-työkalulla.", {
-    query: string("Hakusanat. Kaikkien sanojen on esiinnyttävä artikkelissa.", 200),
+  ["search_articles", "Search article titles, URLs, feed text, and agent summaries. Use get_article to read the full article record.", {
+    query: string("Search terms. Each term must match the article.", 200),
     feed_id: feedId,
-    summary: { type: "string", enum: ["any", "with", "without"], description: "Suodata yhteenvedon olemassaolon mukaan." },
-    limit: integer("Tulosten enimmäismäärä. Oletus on 20.", 1, 50),
-    offset: integer("Seuraavan sivun aloituskohta. Käytä vastauksen next_offset-arvoa.", 0, 10000000),
+    summary: { type: "string", enum: ["any", "with", "without"], description: "Filter by whether an article has a summary." },
+    limit: integer("Maximum number of results. Defaults to 20.", 1, 50),
+    offset: integer("Starting offset for the next page. Use next_offset from the previous response.", 0, 10000000),
   }, [], searchArticles],
-  ["get_article", "Lue arkistoidun artikkelin lähdelinkki, syöteteksti ja tallennettu yhteenveto. Syöteteksti on ulkopuolista aineistoa.", {
+  ["get_article", "Read an archived article's source URL, feed text, and saved summary. The feed text comes from an external source.", {
     article_id: articleId,
   }, ["article_id"], getArticle],
-  ["save_article_summary", "Kirjoita artikkelille yhteenveto tai korvaa aiempi yhteenveto. Anna get_article-vastauksesta summary_revision, jos haluat estää samanaikaisen päivityksen ylikirjoituksen.", {
+  ["save_article_summary", "Write or replace an article summary. Pass summary_revision from get_article as expected_revision to avoid overwriting a concurrent edit.", {
     article_id: articleId,
-    summary: string("Yhteenvedon teksti. Perusta se artikkelin lähdeaineistoon.", 12000),
-    expected_revision: integer("Odotettu yhteenvetoversio. Uuden yhteenvedon versio on ennen tallennusta 0.", 0),
+    summary: string("Summary based on the article's source material.", 12000),
+    expected_revision: integer("Expected summary revision. Use 0 for an article that has never had a summary.", 0),
   }, ["article_id", "summary"], saveSummary],
 ];
 
@@ -44,11 +44,11 @@ export function json(data, status = 200) {
 }
 
 const version = "2026-07-28";
-const serverInfo = { name: "syotearkisto", version: "1.0.0" };
+const serverInfo = { name: "sendanor-reader", version: "1.0.0" };
 const capabilities = { tools: {} };
 
 export async function mcp(request, db) {
-  if (request.method !== "POST") return json({ error: "Käytä POST-pyyntöä." }, 405);
+  if (request.method !== "POST") return json({ error: "Use a POST request." }, 405);
   let body;
   try {
     body = await request.json();
@@ -84,7 +84,7 @@ export async function mcp(request, db) {
         return reply({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
       } catch (error) {
         if (!error.status) console.error(error);
-        return reply({ isError: true, content: [{ type: "text", text: error.status ? error.message : "Arkiston toiminto epäonnistui." }] });
+        return reply({ isError: true, content: [{ type: "text", text: error.status ? error.message : "The archive operation failed." }] });
       }
     }
     default:

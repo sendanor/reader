@@ -34,17 +34,17 @@ export function parseFeed(xml, feedUrl) {
   let entry;
   let containerFound = false;
   const atom = "http://www.w3.org/2005/Atom";
-  parser.on("doctype", () => { throw new Error("Syöte sisältää XML:n DTD-määrityksen."); });
+  parser.on("doctype", () => { throw new Error("The feed contains an XML DTD declaration."); });
   parser.on("opentag", tag => {
     const name = tag.local.toLowerCase();
     const parent = stack.at(-1);
     const inheritedBase = parent?.base ?? feedUrl;
     const base = articleUrl(tag.attributes["xml:base"]?.value, inheritedBase) ?? inheritedBase;
-    if (stack.length >= 64) throw new Error("Syötteen XML-rakenne on liian syvä.");
+    if (stack.length >= 64) throw new Error("The feed XML exceeds the nesting limit.");
     if (!parent) {
       if (name === "feed" && (!tag.uri || tag.uri === atom)) feedType = "atom";
       if (name === "rss" || name === "rdf") feedType = name;
-      if (!feedType) throw new Error("Osoite ei palauttanut RSS- tai Atom-syötettä.");
+      if (!feedType) throw new Error("The URL did not return an RSS or Atom feed.");
       containerFound = feedType === "atom";
     }
     const directContainer = feedType === "atom" ? stack.length === 1 :
@@ -92,12 +92,12 @@ export function parseFeed(xml, feedUrl) {
     const url = fields.link ?? fields.permalink ?? null;
     const key = fields.id || fields.guid || url || (title ? JSON.stringify([title, published]) : null);
     if (key && (title || url || sourceText)) items.push({
-      key: key.slice(0, 4096), url, title: title || "Nimetön artikkeli", published, sourceText,
+      key: key.slice(0, 4096), url, title: title || "Untitled article", published, sourceText,
     });
     entry = null;
   });
   parser.write(xml).close();
-  if (!containerFound) throw new Error("RSS-syötteen kanava puuttuu.");
+  if (!containerFound) throw new Error("The RSS feed is missing its channel.");
   return { title: feedTitle || null, items };
 }
 
@@ -106,14 +106,14 @@ export function validateFeedUrl(value) {
   try {
     url = new URL(value);
   } catch {
-    throw new Error("Anna syötteen täydellinen HTTPS-osoite.");
+    throw new Error("Enter the full HTTPS URL of the feed.");
   }
   const host = url.hostname;
   if (url.protocol !== "https:" || url.port || url.username || url.password || url.href.length > 2048 ||
       !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z][a-z\d-]{1,62}$/.test(host) ||
       /\.(?:local|localhost|test|invalid|example|internal|onion|home|lan|arpa)$/.test(host) ||
       /(?:^|\.)(?:webcache|cloudflare-dns)\.com$/.test(host)) {
-    throw new Error("Syötteen täytyy olla julkisessa HTTPS-osoitteessa.");
+    throw new Error("The feed must have a public HTTPS URL.");
   }
   url.hash = "";
   return url.href;
@@ -135,19 +135,19 @@ async function ensurePublicHost(url, signal) {
     dns.searchParams.set("name", hostname);
     dns.searchParams.set("type", type);
     const response = await fetch(dns, { headers: { Accept: "application/dns-json" }, signal });
-    if (!response.ok) throw new Error("Syötteen DNS-tarkistus epäonnistui.");
+    if (!response.ok) throw new Error("The DNS check for the feed failed.");
     const result = await response.json();
-    if (result.Status !== 0) throw new Error("Syötteen verkkotunnusta ei voitu selvittää.");
+    if (result.Status !== 0) throw new Error("Could not resolve the feed hostname.");
     return (result.Answer ?? []).filter(record => record.type === 1 || record.type === 28);
   }));
   const addresses = answers.flat();
   if (!addresses.length || addresses.some(record => !publicAddress(record.type, record.data))) {
-    throw new Error("Syötteen osoite ei ole julkinen.");
+    throw new Error("The feed address is not public.");
   }
 }
 
 async function readXml(response) {
-  if (!response.body) throw new Error("Syötteen vastaus oli tyhjä.");
+  if (!response.body) throw new Error("The feed response was empty.");
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -156,7 +156,7 @@ async function readXml(response) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxBytes) throw new Error("Syöte ylittää 5 Mt:n kokorajan.");
+      if (size > maxBytes) throw new Error("The feed exceeds the 5 MiB size limit.");
       chunks.push(value);
     }
   } finally {
@@ -189,13 +189,13 @@ export async function fetchFeed(feed) {
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel();
       const location = response.headers.get("location");
-      if (!location) throw new Error("Syötteen uudelleenohjauksesta puuttuu osoite.");
+      if (!location) throw new Error("The feed redirect is missing its destination URL.");
       url = validateFeedUrl(new URL(location, url).href);
       continue;
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error("Syötteen palvelin vastasi HTTP " + response.status + ".");
+      throw new Error("The feed server returned HTTP " + response.status + ".");
     }
     return {
       ...parseFeed(await readXml(response), url),
@@ -203,5 +203,5 @@ export async function fetchFeed(feed) {
       lastModified: response.headers.get("last-modified")?.slice(0, 128) ?? null,
     };
   }
-  throw new Error("Syötteellä on liian monta uudelleenohjausta.");
+  throw new Error("The feed has too many redirects.");
 }
