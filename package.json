@@ -1,0 +1,1 @@
+{"name":"syotearkisto","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test"},"dependencies":{"entities":"9.0.0","esbuild":"0.28.2","saxes":"6.0.0"}}

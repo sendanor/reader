@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Syötearkisto</title>
+  <meta name="description" content="RSS- ja Atom-syötteiden lukija ja artikkeliarkisto.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 10a9 9 0 0 1 9 9M5 4a15 15 0 0 1 15 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="5" cy="19" r="1.7" fill="currentColor"/></svg>
+      Syötearkisto
+    </a>
+    <nav aria-label="Päävalikko">
+      <button type="button" class="nav-button" id="archive-nav" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="4" rx="1"/><path d="M6 9v10h12V9m-8 4h4"/></svg>Arkisto</button>
+      <button type="button" class="nav-button" id="feeds-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a9 9 0 0 1 9 9M5 4a15 15 0 0 1 15 15"/><circle cx="5" cy="19" r="1"/></svg>Syötteet</button>
+    </nav>
+    <div class="sources">
+      <h2>Lähteet</h2>
+      <div id="sidebar-feeds"></div>
+    </div>
+  </aside>
+  <main>
+    <div class="shell">
+      <header class="page-header">
+        <div>
+          <h1 id="page-title">Artikkeliarkisto</h1>
+          <p id="page-description">Selaa syötteistä tallennettuja artikkeleita ja niiden yhteenvetoja.</p>
+        </div>
+        <button type="button" class="primary" data-add><span aria-hidden="true">+</span> Lisää syöte</button>
+      </header>
+      <p class="notice" id="notice" role="status" hidden></p>
+      <section id="archive">
+        <form class="filters" id="filters">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <span class="sr-only">Hae arkistosta</span>
+            <input id="query" name="query" type="search" placeholder="Hae artikkeleita tai yhteenvetoja…" maxlength="200">
+          </label>
+          <label><span class="sr-only">Syöte</span><select id="feed-filter" name="feed_id"><option value="">Kaikki syötteet</option></select></label>
+          <label><span class="sr-only">Yhteenveto</span><select id="summary-filter" name="summary"><option value="any">Kaikki artikkelit</option><option value="with">Yhteenveto tallennettu</option><option value="without">Yhteenveto puuttuu</option></select></label>
+          <button type="submit" class="secondary">Hae</button>
+        </form>
+        <div class="panel">
+          <div class="panel-heading"><h2>Artikkelit</h2><span id="results-label" aria-live="polite"></span></div>
+          <div id="article-list"></div>
+          <div class="more" id="more-wrap" hidden><button type="button" class="secondary" id="more">Näytä lisää</button></div>
+        </div>
+      </section>
+      <section id="feeds" class="panel" hidden>
+        <div class="panel-heading"><h2>Tilatut syötteet</h2><button type="button" class="secondary" id="refresh-all">Nouda kaikki</button></div>
+        <div id="feed-list"></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form id="add-form">
+      <div class="dialog-heading"><h2 id="add-title">Lisää syöte</h2><button type="button" class="icon-button" data-close aria-label="Sulje">×</button></div>
+      <label>RSS- tai Atom-osoite<input name="url" type="url" placeholder="https://esimerkki.fi/feed.xml" maxlength="2048" required></label>
+      <label>Oma nimi <span class="muted">(valinnainen)</span><input name="label" maxlength="240"></label>
+      <p class="notice" id="add-error" role="status" hidden></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close>Peruuta</button><button type="submit" class="primary">Lisää ja nouda</button></div>
+    </form>
+  </dialog>
+  <dialog id="article-dialog" aria-labelledby="article-title">
+    <div class="dialog-heading"><span id="article-meta" class="muted"></span><button type="button" class="icon-button" data-close aria-label="Sulje">×</button></div>
+    <h2 id="article-title"></h2>
+    <a id="article-link" target="_blank" rel="noopener noreferrer" hidden>Avaa alkuperäinen artikkeli</a>
+    <section class="article-source"><h3>Syötteen teksti</h3><p id="article-text"></p></section>
+    <form id="summary-form">
+      <label for="article-summary">Yhteenveto</label>
+      <textarea id="article-summary" name="summary" rows="6" maxlength="12000" required></textarea>
+      <p class="notice" id="summary-notice" role="status" hidden></p>
+      <div class="dialog-actions"><button type="submit" class="primary">Tallenna yhteenveto</button></div>
+    </form>
+  </dialog>
+  <template id="empty-template">
+    <div class="empty">
+      <div class="empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8m-8 3h8m-8 3h5"/></svg></div>
+      <h3></h3><p></p><button type="button" class="primary" data-add hidden><span aria-hidden="true">+</span> Lisää syöte</button>
+    </div>
+  </template>
+</body>
+</html>

@@ -1,0 +1,300 @@
+const byId = id => document.getElementById(id);
+const state = { feeds: [], view: "archive", filter: { query: "", feed_id: "", summary: "any" }, next: null, request: 0 };
+const dateFormat = new Intl.DateTimeFormat("fi-FI", { dateStyle: "medium", timeZone: "Europe/Helsinki" });
+const timeFormat = new Intl.DateTimeFormat("fi-FI", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Helsinki" });
+const displayName = feed => feed.label || feed.title || new URL(feed.url).hostname;
+
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(label, click, className = "secondary") {
+  const node = element("button", label, className);
+  node.type = "button";
+  node.addEventListener("click", click);
+  return node;
+}
+
+function notice(id, message = "", error = false) {
+  const node = byId(id);
+  node.textContent = message;
+  node.hidden = !message;
+  node.classList.toggle("error", error);
+}
+
+async function api(path, body) {
+  const options = body === undefined ? undefined : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  };
+  const response = await fetch(path, options);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? "Pyyntö epäonnistui (" + response.status + ").");
+  return result;
+}
+
+function empty(target, title, description, canAdd = false) {
+  const template = byId("empty-template").content.cloneNode(true);
+  template.querySelector("h3").textContent = title;
+  template.querySelector("p").textContent = description;
+  template.querySelector("button").hidden = !canAdd;
+  if (!canAdd) template.querySelector(".empty-icon").hidden = true;
+  target.replaceChildren(template);
+}
+
+function switchView(view) {
+  state.view = view;
+  for (const name of ["archive", "feeds"]) {
+    byId(name).hidden = view !== name;
+    if (view === name) byId(name + "-nav").setAttribute("aria-current", "page");
+    else byId(name + "-nav").removeAttribute("aria-current");
+  }
+  byId("page-title").textContent = view === "archive" ? "Artikkeliarkisto" : "Syötteet";
+  byId("page-description").textContent = view === "archive"
+    ? "Selaa syötteistä tallennettuja artikkeleita ja niiden yhteenvetoja."
+    : "Hallitse lähteitä ja tarkista viimeisimmän noudon tila.";
+  drawSources();
+}
+
+function selectFeed(id) {
+  state.filter.feed_id = id;
+  byId("feed-filter").value = id;
+  switchView("archive");
+  loadArticles();
+}
+
+function drawSources() {
+  const sidebar = byId("sidebar-feeds");
+  sidebar.replaceChildren();
+  if (!state.feeds.length) sidebar.append(element("p", "Ei tilattuja syötteitä"));
+  for (const feed of state.feeds) {
+    const id = String(feed.id);
+    const item = button("", () => selectFeed(id), "source-button");
+    item.append(element("span", displayName(feed)), element("span", String(feed.article_count)));
+    if (state.view === "archive" && state.filter.feed_id === id) item.setAttribute("aria-current", "true");
+    sidebar.append(item);
+  }
+  const filter = byId("feed-filter");
+  filter.replaceChildren(new Option("Kaikki syötteet", ""),
+    ...state.feeds.map(feed => new Option(displayName(feed), feed.id)));
+  filter.value = state.filter.feed_id;
+}
+
+function articleRow(article) {
+  const row = element("article", "", "article-row");
+  const metadata = element("div", "", "row-meta");
+  metadata.append(element("span", article.feed_name),
+    element("span", dateFormat.format(new Date(article.published_at ?? article.archived_at))));
+  if (article.summary) metadata.append(element("span", "Yhteenveto", "summary-mark"));
+  const heading = element("h3");
+  heading.append(button(article.title, () => openArticle(article.id), "article-name"));
+  row.append(metadata, heading);
+  if (article.summary || article.excerpt) row.append(element("p", article.summary || article.excerpt));
+  return row;
+}
+
+async function loadArticles(append = false) {
+  const current = ++state.request;
+  const list = byId("article-list");
+  const label = byId("results-label");
+  if (!append) {
+    label.textContent = "Haetaan…";
+    byId("more-wrap").hidden = true;
+    list.replaceChildren();
+  }
+  const params = new URLSearchParams(state.filter);
+  if (append) params.set("offset", state.next);
+  try {
+    const result = await api("/api/articles?" + params);
+    if (current !== state.request) return;
+    state.next = result.next_offset;
+    if (!result.articles.length && !append) {
+      const filtered = state.filter.query || state.filter.feed_id || state.filter.summary !== "any";
+      if (filtered) empty(list, "Ei hakutuloksia", "Kokeile toista hakusanaa tai muuta suodatusta.");
+      else if (!state.feeds.length) empty(list, "Arkisto on tyhjä", "Lisää ensimmäinen RSS- tai Atom-syöte, niin sen artikkelit tulevat tänne.", true);
+      else empty(list, "Arkistossa ei ole vielä artikkeleita", "Voit käynnistää noudon Syötteet-näkymästä.");
+      label.textContent = "";
+    } else {
+      list.append(...result.articles.map(articleRow));
+      label.textContent = list.childElementCount + " artikkelia";
+    }
+    byId("more-wrap").hidden = state.next === null;
+  } catch (error) {
+    if (current !== state.request) return;
+    label.textContent = "";
+    notice("notice", error.message, true);
+  }
+}
+
+function feedRow(feed) {
+  const row = element("article", "", "feed-row");
+  const info = element("div");
+  const link = element("a", feed.url);
+  link.href = feed.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const status = !feed.enabled ? "Keskeytetty" : feed.error ? "Noutovirhe" : feed.synced_at ? "Noudettu " + timeFormat.format(new Date(feed.synced_at)) : "Odottaa noutoa";
+  info.append(element("h3", displayName(feed)), link,
+    element("p", status + " · " + feed.article_count + " artikkelia", "muted"));
+  if (feed.error && feed.enabled) info.append(element("p", feed.error, "feed-error"));
+  const actions = element("div", "", "feed-actions");
+  const refresh = button("Nouda nyt", event => feedAction(event.currentTarget, async () => {
+    const result = await api("/api/feeds/refresh", { feed_id: feed.id });
+    reportFetch(result);
+  }));
+  refresh.disabled = !feed.enabled;
+  const toggle = button(feed.enabled ? "Keskeytä" : "Ota käyttöön", event => feedAction(event.currentTarget, async () => {
+    await api("/api/feeds/enabled", { feed_id: feed.id, enabled: !feed.enabled });
+    notice("notice", feed.enabled ? "Nouto keskeytetty." : "Nouto otettu käyttöön.");
+  }));
+  actions.append(refresh, toggle);
+  row.append(info, actions);
+  return row;
+}
+
+async function loadFeeds() {
+  ({ feeds: state.feeds } = await api("/api/feeds"));
+  drawSources();
+  const list = byId("feed-list");
+  byId("refresh-all").disabled = !state.feeds.some(feed => feed.enabled);
+  if (state.feeds.length) list.replaceChildren(...state.feeds.map(feedRow));
+  else empty(list, "Ei tilattuja syötteitä", "Lisää syöte, jonka julkaisuja haluat seurata.", true);
+}
+
+function reportFetch(result) {
+  if (result.status === "error") notice("notice", result.error, true);
+  else if (result.status === "ok") notice("notice", "Syöte noudettu. Käsiteltiin " + result.entries + " artikkelia.");
+  else if (result.status === "unchanged") notice("notice", "Syöte ei ole muuttunut.");
+  else notice("notice", "Syötteen nouto on jo käynnissä tai keskeytetty.");
+}
+
+async function feedAction(control, action) {
+  control.disabled = true;
+  notice("notice");
+  try {
+    await action();
+    await loadFeeds();
+    await loadArticles();
+  } catch (error) {
+    notice("notice", error.message, true);
+  } finally {
+    if (control !== byId("refresh-all")) control.disabled = false;
+    else control.disabled = !state.feeds.some(feed => feed.enabled);
+  }
+}
+
+let articleRequest = 0;
+async function openArticle(id) {
+  const current = ++articleRequest;
+  try {
+    const { article } = await api("/api/articles/" + encodeURIComponent(id));
+    if (current !== articleRequest) return;
+    byId("article-title").textContent = article.title;
+    byId("article-meta").textContent = article.feed_name + " · " + dateFormat.format(new Date(article.published_at ?? article.archived_at));
+    const link = byId("article-link");
+    link.hidden = !article.url;
+    if (article.url) link.href = article.url;
+    else link.removeAttribute("href");
+    byId("article-text").textContent = article.source_text || "Syöte ei sisältänyt artikkelin tekstiä.";
+    byId("article-summary").value = article.summary ?? "";
+    const form = byId("summary-form");
+    form.dataset.articleId = article.id;
+    form.dataset.revision = article.summary_revision;
+    notice("summary-notice");
+    byId("article-dialog").showModal();
+  } catch (error) {
+    notice("notice", error.message, true);
+  }
+}
+
+document.addEventListener("click", event => {
+  const target = event.target.closest("button");
+  if (target?.hasAttribute("data-add")) {
+    notice("add-error");
+    byId("add-dialog").showModal();
+  }
+  if (target?.hasAttribute("data-close")) target.closest("dialog").close();
+});
+byId("archive-nav").addEventListener("click", () => selectFeed(""));
+byId("feeds-nav").addEventListener("click", () => switchView("feeds"));
+byId("filters").addEventListener("submit", event => {
+  event.preventDefault();
+  state.filter = Object.fromEntries(new FormData(event.currentTarget));
+  drawSources();
+  loadArticles();
+});
+for (const id of ["feed-filter", "summary-filter"]) {
+  byId(id).addEventListener("change", () => byId("filters").requestSubmit());
+}
+byId("more").addEventListener("click", async event => {
+  const control = event.currentTarget;
+  control.disabled = true;
+  await loadArticles(true);
+  control.disabled = false;
+});
+byId("add-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = event.submitter;
+  submit.disabled = true;
+  notice("add-error");
+  try {
+    const result = await api("/api/feeds", Object.fromEntries(new FormData(form)));
+    form.reset();
+    byId("add-dialog").close();
+    await loadFeeds();
+    if (result.created) {
+      notice("notice", "Syöte lisätty. Noudetaan artikkeleita…");
+      reportFetch(await api("/api/feeds/refresh", { feed_id: result.feed.id }));
+    } else notice("notice", "Syöte on jo tilattu.");
+    await loadFeeds();
+    await loadArticles();
+  } catch (error) {
+    notice(byId("add-dialog").open ? "add-error" : "notice", error.message, true);
+  } finally {
+    submit.disabled = false;
+  }
+});
+byId("refresh-all").addEventListener("click", event => feedAction(event.currentTarget, async () => {
+  let after = 0;
+  let completed = 0;
+  let failures = 0;
+  notice("notice", "Noudetaan syötteitä…");
+  do {
+    const result = await api("/api/refresh", { after });
+    completed += result.processed.filter(feed => ["ok", "unchanged"].includes(feed.status)).length;
+    failures += result.processed.filter(feed => feed.status === "error").length;
+    after = result.next_after;
+  } while (after !== null);
+  const message = completed + " syötettä tarkistettu.";
+  notice("notice", failures ? message + " Noutovirheitä: " + failures + "." : message, Boolean(failures));
+}));
+byId("summary-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = event.submitter;
+  submit.disabled = true;
+  try {
+    const result = await api("/api/summary", {
+      article_id: form.dataset.articleId,
+      summary: byId("article-summary").value,
+      expected_revision: Number(form.dataset.revision),
+    });
+    form.dataset.revision = result.article.summary_revision;
+    notice("summary-notice", "Yhteenveto tallennettu.");
+    await loadArticles();
+  } catch (error) {
+    notice("summary-notice", error.message, true);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+try {
+  await loadFeeds();
+  await loadArticles();
+} catch (error) {
+  notice("notice", error.message, true);
+}
