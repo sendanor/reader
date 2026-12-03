@@ -43,11 +43,12 @@ export function json(data, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
+const readOnlyTools = new Set(["list_feeds", "search_articles", "get_article"]);
 const version = "2026-07-28";
-const serverInfo = { name: "sendanor-reader", version: "1.0.0" };
+const serverInfo = { name: "reader", version: "1.0.0" };
 const capabilities = { tools: {} };
 
-export async function mcp(request, db) {
+export async function mcp(request, db, canWrite, mirror) {
   if (request.method !== "POST") return json({ error: "Use a POST request." }, 405);
   let body;
   try {
@@ -76,6 +77,8 @@ export async function mcp(request, db) {
     case "tools/call": {
       const handler = handlers.get(body.params?.name);
       if (!handler) return failure(-32602, "Unknown tool");
+      if (!canWrite && !readOnlyTools.has(body.params.name))
+        return reply({ isError: true, content: [{ type: "text", text: mirror ? "This archive is a read-only mirror." : "Sign in to modify the archive." }] });
       const args = body.params.arguments ?? {};
       if (!args || typeof args !== "object" || Array.isArray(args)) return failure(-32602, "Arguments must be an object");
       try {

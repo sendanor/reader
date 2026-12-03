@@ -1,5 +1,5 @@
 const byId = id => document.getElementById(id);
-const state = { feeds: [], view: "archive", filter: { query: "", feed_id: "", summary: "any" }, next: null, request: 0 };
+const state = { canWrite: false, feeds: [], view: "archive", filter: { query: "", feed_id: "", summary: "any" }, next: null, request: 0 };
 const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/Helsinki" });
 const timeFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Helsinki" });
 const articleCount = count => count + (count === 1 ? " article" : " articles");
@@ -40,7 +40,7 @@ function empty(target, title, description, canAdd = false) {
   const template = byId("empty-template").content.cloneNode(true);
   template.querySelector("h3").textContent = title;
   template.querySelector("p").textContent = description;
-  template.querySelector("button").hidden = !canAdd;
+  template.querySelector("button").hidden = !canAdd || !state.canWrite;
   if (!canAdd) template.querySelector(".empty-icon").hidden = true;
   target.replaceChildren(template);
 }
@@ -114,7 +114,7 @@ async function loadArticles(append = false) {
     if (!result.articles.length && !append) {
       const filtered = state.filter.query || state.filter.feed_id || state.filter.summary !== "any";
       if (filtered) empty(list, "No search results", "Try another search term or change the filters.");
-      else if (!state.feeds.length) empty(list, "Your archive is empty", "Add your first RSS or Atom feed to see its articles here.", true);
+      else if (!state.feeds.length) empty(list, "Your archive is empty", state.mirror ? "Articles will appear after the first sync." : "Add your first RSS or Atom feed to see its articles here.", true);
       else empty(list, "No articles yet", "Open Feeds to refresh your subscriptions.");
       label.textContent = "";
     } else {
@@ -140,6 +140,8 @@ function feedRow(feed) {
   info.append(element("h3", displayName(feed)), link,
     element("p", status + " · " + articleCount(feed.article_count), "muted"));
   if (feed.error && feed.enabled) info.append(element("p", feed.error, "feed-error"));
+  row.append(info);
+  if (!state.canWrite) return row;
   const actions = element("div", "", "feed-actions");
   const refresh = button("Refresh now", event => feedAction(event.currentTarget, async () => {
     const result = await api("/api/feeds/refresh", { feed_id: feed.id });
@@ -151,17 +153,20 @@ function feedRow(feed) {
     notice("notice", feed.enabled ? "Feed paused." : "Feed resumed.");
   }));
   actions.append(refresh, toggle);
-  row.append(info, actions);
+  row.append(actions);
   return row;
 }
 
 async function loadFeeds() {
-  ({ feeds: state.feeds } = await api("/api/feeds"));
+  ({ feeds: state.feeds, can_write: state.canWrite, mirror: state.mirror } = await api("/api/feeds"));
+  document.querySelector("header [data-add]").hidden = !state.canWrite;
+  byId("refresh-all").hidden = !state.canWrite;
+  byId("sign-in").hidden = state.canWrite || state.mirror;
   drawSources();
   const list = byId("feed-list");
   byId("refresh-all").disabled = !state.feeds.some(feed => feed.enabled);
   if (state.feeds.length) list.replaceChildren(...state.feeds.map(feedRow));
-  else empty(list, "No subscribed feeds", "Add a feed to follow its articles.", true);
+  else empty(list, "No subscribed feeds", state.mirror ? "Sources will appear after the first sync." : "Add a feed to follow its articles.", true);
 }
 
 function reportFetch(result) {
@@ -199,11 +204,7 @@ async function openArticle(id) {
     if (article.url) link.href = article.url;
     else link.removeAttribute("href");
     byId("article-text").textContent = article.source_text || "The feed did not include any article text.";
-    byId("article-summary").value = article.summary ?? "";
-    const form = byId("summary-form");
-    form.dataset.articleId = article.id;
-    form.dataset.revision = article.summary_revision;
-    notice("summary-notice");
+    byId("article-summary").textContent = article.summary || "No summary yet.";
     byId("article-dialog").showModal();
   } catch (error) {
     notice("notice", error.message, true);
@@ -272,26 +273,6 @@ byId("refresh-all").addEventListener("click", event => feedAction(event.currentT
   const message = completed + (completed === 1 ? " feed checked." : " feeds checked.");
   notice("notice", failures ? message + " Failed refreshes: " + failures + "." : message, Boolean(failures));
 }));
-byId("summary-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = event.submitter;
-  submit.disabled = true;
-  try {
-    const result = await api("/api/summary", {
-      article_id: form.dataset.articleId,
-      summary: byId("article-summary").value,
-      expected_revision: Number(form.dataset.revision),
-    });
-    form.dataset.revision = result.article.summary_revision;
-    notice("summary-notice", "Summary saved.");
-    await loadArticles();
-  } catch (error) {
-    notice("summary-notice", error.message, true);
-  } finally {
-    submit.disabled = false;
-  }
-});
 
 try {
   await loadFeeds();

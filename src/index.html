@@ -31,7 +31,8 @@
           <h1 id="page-title">Article archive</h1>
           <p id="page-description">Browse articles from your feeds and read their summaries.</p>
         </div>
-        <button type="button" class="primary" data-add><span aria-hidden="true">+</span> Add feed</button>
+        <button type="button" class="primary" data-add hidden><span aria-hidden="true">+</span> Add feed</button>
+        <a id="sign-in" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>Sign in to manage feeds</a>
       </header>
       <p class="notice" id="notice" role="status" hidden></p>
       <section id="archive">
@@ -52,7 +53,7 @@
         </div>
       </section>
       <section id="feeds" class="panel" hidden>
-        <div class="panel-heading"><h2>Subscribed feeds</h2><button type="button" class="secondary" id="refresh-all">Refresh all</button></div>
+        <div class="panel-heading"><h2>Subscribed feeds</h2><button type="button" class="secondary" id="refresh-all" hidden>Refresh all</button></div>
         <div id="feed-list"></div>
       </section>
     </div>
@@ -71,12 +72,7 @@
     <h2 id="article-title"></h2>
     <a id="article-link" target="_blank" rel="noopener noreferrer" hidden>Open original article</a>
     <section class="article-source"><h3>Feed text</h3><p id="article-text"></p></section>
-    <form id="summary-form">
-      <label for="article-summary">Summary</label>
-      <textarea id="article-summary" name="summary" rows="6" maxlength="12000" required></textarea>
-      <p class="notice" id="summary-notice" role="status" hidden></p>
-      <div class="dialog-actions"><button type="submit" class="primary">Save summary</button></div>
-    </form>
+    <section class="article-source"><h3>Summary</h3><p id="article-summary"></p></section>
   </dialog>
   <template id="empty-template">
     <div class="empty">
